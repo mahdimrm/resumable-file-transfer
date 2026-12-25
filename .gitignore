@@ -1,0 +1,8 @@
+bin/
+obj/
+TestResults/
+.env
+.vs/
+.idea/
+*.user
+uploads/
