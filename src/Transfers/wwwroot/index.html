@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video ingest · Resumable uploads</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/vendor/tus.js"></script>
+  <script defer src="/studio.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <strong><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#204edb"/><path d="M8 11v10m5-15v20m5-17v14m5-10v6" stroke="white" stroke-width="2.5"/></svg>Video ingest</strong>
+      <span class="tag">tus / 1.0</span>
+    </header>
+    <h1>Upload a source video</h1>
+    <p>Pause at any time. To resume after a refresh, choose the same file in this browser.</p>
+    <section>
+      <label id="drop" for="file">
+        <svg viewBox="0 0 48 48" width="54" height="54" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="40" height="30" rx="5"/><path d="M20 17v14l11-7z" fill="currentColor"/><path d="M10 10v28m28-28v28" stroke-dasharray="3 5"/></svg>
+        <b>Drop a video here or <u>choose a file</u></b>
+        <small>MP4 or WebM · Up to 16 GiB</small>
+        <input id="file" type="file" accept="video/mp4,video/webm">
+      </label>
+      <div id="transfer" hidden>
+        <div class="row"><b id="name"></b><span id="percent"></span></div>
+        <progress value="0" max="1" aria-label="Upload progress"></progress>
+        <div class="row"><small id="bytes"></small><button id="action" type="button">Pause</button></div>
+        <video controls hidden playsinline aria-label="Uploaded source preview"></video>
+      </div>
+      <p role="status" id="status">Ready to upload</p>
+    </section>
+    <footer><span>4 MiB chunks</span><span>Original source preview · No transcoding</span></footer>
+  </main>
+</body>
+</html>

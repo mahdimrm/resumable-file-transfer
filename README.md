@@ -1,60 +1,50 @@
-# Resumable file transfer
+# Resumable video ingest with tus and ASP.NET Core
 
-A single-node .NET 10 API for uploading a file in chunks. If the connection drops, the client asks the server for the last committed byte offset and resumes from there. The server verifies each chunk before accepting it and checks the complete file before serving downloads.
+Upload a video, interrupt the transfer and continue from the last byte stored by the server. The browser uses [tus-js-client](https://github.com/tus/tus-js-client) and the .NET 10 API uses [tusdotnet](https://github.com/tusdotnet/tusdotnet). You can preview the original source and seek through it after upload.
 
-## Try a real restart
+## Why this matters for video on demand
 
-With the .NET 10 SDK and Python 3.11 or later installed, run these from the repository root.
+An editor uploading a large source video over an unreliable connection can lose hours if a disconnect forces a restart. The [tus protocol](https://tus.io/protocols/resumable-upload) gives each upload a URL and lets the client ask which bytes the server already holds. [Cloudflare Stream](https://developers.cloudflare.com/stream/uploading-videos/resumable-uploads/) uses this approach for large video uploads.
+
+This demo covers ingest and source preview. A VOD service would typically validate the media, transcode it to multiple bitrates, package it for streaming and distribute it through a CDN. Those steps are outside this demo.
+
+## Try it locally
+
+Install .NET 10 and Node.js 24. From the repository root, run the following.
+
+```sh
+npm ci
+dotnet run --project src/Transfers --urls http://127.0.0.1:5080
+```
+
+Open [the upload page](http://127.0.0.1:5080). Choose an MP4 or WebM, pause, then resume. To test recovery across a refresh, select the same unchanged file again in the same browser. The client stores a reference to the upload in local storage. Use a large file or browser network throttling to make the pause easier to see.
+
+## Follow an upload
+
+| Request | What happens |
+| --- | --- |
+| `OPTIONS /tus` | Discover the protocol version, size limit and supported extensions. |
+| `POST /tus` | Send the file length and optional metadata. Keep the upload URL returned in `Location`. |
+| `PATCH /tus/{id}` | Append bytes with `Upload-Offset` and `application/offset+octet-stream`. A stale offset returns 409. |
+| `HEAD /tus/{id}` | Read the server's committed offset before resuming. |
+| `GET /videos/{id}/source` | Fetch the completed source, with HTTP range support for seeking. This route belongs to the application. |
+
+The browser sends 4 MiB chunks. The [server](src/Transfers/Tus/TusEndpoints.cs) limits each file to 16 GiB. The [preview endpoint](src/Transfers/Tus/VideoSource.cs) checks completion and restricts playback MIME types to MP4 and WebM. Metadata is client-provided and cannot establish whether a file is valid media.
+
+## Verify the behavior
 
 ```sh
 dotnet test -c Release
-python3 scripts/restart.py
+npm test
+npm run test:browser
 ```
 
-The [restart demo](scripts/restart.py) sends half of a 2 MiB file, kills the server process, then starts another process against the same temporary directory. It reads the saved offset, uploads the other half, and compares the download byte for byte.
+- [Protocol tests](tests/Transfers.Tests/TusProtocolTests.cs) check discovery, version negotiation, size limits, stale offsets, and checksum retries.
+- [Client restart test](scripts/tus-resume.mjs) stops after the first chunk, terminates Kestrel, and uses a new client to resume from disk. It verifies the complete download and a byte range. To use a small local video instead of test bytes, run `npm test -- path/to/clip.mp4`. This test harness loads the fixture into memory.
+- [Browser tests](tests/browser/ingest.spec.mjs) require Google Chrome and FFmpeg. They generate a silent WebM test pattern, verify seeking, and check that pausing and resuming creates only one upload.
 
-```text
-First chunk committed. Terminating Kestrel.
-New process resumed at byte 1048576.
-Download matches the original file.
-```
+## Storage and compatibility
 
-## HTTP protocol
+The demo is designed for one server process on localhost. Files persist under `UploadRoot/tus` and there is no automatic expiration. The default root is the project's `uploads` directory. Before exposing this publicly, add access control for uploads and previews, quotas, abandoned-file cleanup and media validation.
 
-Start the local server with `dotnet run --project src/Transfers --urls http://127.0.0.1:5080`. Use a separate storage directory per running server by setting `UploadRoot`. It defaults to `uploads/` inside the project.
-
-| Request | What to send | Expected result |
-| --- | --- | --- |
-| `POST /uploads` | JSON with `length` in bytes and `sha256` in hex | 201 with upload ID and offset 0 |
-| `PATCH /uploads/{id}` | Raw bytes, `Content-Length`, `Upload-Offset`, and hex `Chunk-SHA256` | 200 with the new offset |
-| `GET /uploads/{id}` | Upload ID | 200 with the committed offset and completion flag |
-| `GET /uploads/{id}/content` | Optional HTTP Range header | 200 or 206 for a verified file, otherwise 404 |
-
-Uploads accept 1 byte to 16 GiB. Each chunk must contain 1 byte to 8 MiB. Send chunks in order for one file. Independent files can upload concurrently. A stale offset returns 409 and the current state. A digest mismatch returns 422 and leaves the committed offset unchanged. If the initial file digest was wrong, start a new upload.
-
-## Why keep a manifest?
-
-A file can grow before its incoming chunk has been fully read or verified. Using its size as the resume offset would silently accept partial data.
-
-1. [UploadStore](src/Transfers/Storage/UploadStore.cs) checks the offset under a process-local lock and removes any uncommitted tail.
-2. [ChunkWriter](src/Transfers/Storage/ChunkWriter.cs) copies through a pooled 64 KiB buffer and calculates SHA-256 incrementally.
-3. After the data is flushed, the store writes a temporary manifest and renames it over the previous one. The final chunk also triggers a full-file verification pass. This costs an extra sequential read but avoids persisting incremental hash state.
-4. Readers see either the previous committed state or the new one. The download route only opens completed files.
-
-The [tests](tests/Transfers.Tests/UploadTests.cs) cover truncated writes, duplicate offsets, concurrent uploads, both digest checks, range downloads and invalid requests.
-
-## Memory measurements
-
-Run `python3 scripts/measure.py` on Linux after a Release build. Each row starts a fresh server, sends 4 MiB chunks and verifies every download. Allow at least 1 GiB of temporary disk space.
-
-| Concurrent clients | File size per client | Peak server RSS |
-| ---: | ---: | ---: |
-| 1 | 64 MiB | 82.6 MiB |
-| 1 | 1 GiB | 91.9 MiB |
-| 4 | 256 MiB | 93.5 MiB |
-
-These are single local observations with the .NET 10.0.401 SDK on Linux. The script reads the server process's `VmHWM` from `/proc`. That includes runtime and native memory and excludes the Python client. Results vary by host and runtime.
-
-## Operating limits
-
-Use this demo on localhost. It has no authentication, storage quota or expiration policy. A failed chunk can leave uncommitted bytes until the next retry. The striped locks coordinate a single server process and may serialize unrelated uploads. Multiple writers sharing the same directory would need coordination across processes. The recovery tests cover process termination, with no guarantee for power loss or disk failure.
+The existing [SHA-256 upload API](legacy.md) remains available at `/uploads` with its original storage layout, restart test and memory measurements. Its JSON requests and checksums are separate from tus. The tus disk store advertises SHA-1 for optional per-request checksums. The browser demo uses ordinary tus uploads and does not claim whole-file SHA-256 validation.

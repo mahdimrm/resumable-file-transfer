@@ -1,0 +1,15 @@
+{
+  "name": "transfer-client",
+  "private": true,
+  "scripts": {
+    "prepare": "node scripts/copy-client.mjs",
+    "test": "node scripts/tus-resume.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "tus-js-client": "4.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

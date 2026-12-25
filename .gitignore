@@ -6,3 +6,8 @@ TestResults/
 .idea/
 *.user
 uploads/
+
+node_modules/
+src/Transfers/wwwroot/vendor/
+test-results/
+playwright-report/

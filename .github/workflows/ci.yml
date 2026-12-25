@@ -6,12 +6,27 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - run: dotnet test -c Release
+      - name: Resume a tus upload across two server processes
+        run: npm test
+      - name: Install video fixture generator
+        run: |
+          if ! command -v ffmpeg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Exercise browser pause, resume, playback and seeking
+        run: npm run test:browser
       - run: python3 scripts/restart.py
       - run: python3 scripts/measure.py
